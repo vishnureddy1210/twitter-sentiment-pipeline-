@@ -1,27 +1,162 @@
-
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react'
 import {
-  Activity, Brain, ChartNoAxesCombined, CheckCircle2, CircleAlert,
-  Heart, LoaderCircle, MessageSquareText, RotateCcw, Sparkles, WandSparkles
+  Activity, AlertTriangle, ArrowRight, Bell, Brain, Check,
+  CircleAlert, Compass, Download, FileBarChart2, Filter,
+  Gauge, HelpCircle, LayoutDashboard, LoaderCircle,
+  MessageSquare, Pause, Play, Radio, RotateCcw, Search,
+  Settings, Sparkles, Trash2, Upload, User, WandSparkles, X
 } from 'lucide-react'
 import {
-  Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
-  Tooltip, XAxis, YAxis
+  CartesianGrid, Cell, Line, LineChart, Pie, PieChart,
+  ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts'
+import TiltCard from './components/TiltCard'
+
+const AmbientScene3D = lazy(() => import('./components/AmbientScene3D'))
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
 
 const COLORS = {
-  Positive: '#16a36a',
-  Negative: '#e05252',
-  Neutral: '#8b95a7'
+  Positive: '#10b981',
+  Neutral: '#94a3b8',
+  Negative: '#ef4444'
 }
 
 const examples = [
-  'I absolutely love this app. It makes my work so much easier!',
-  'The delivery was late and customer support was incredibly rude.',
-  'The meeting is scheduled for 3 PM tomorrow.'
+  {
+    label: 'Positive Review',
+    text: 'I absolutely love this app. It makes my work so much easier and saves me hours!'
+  },
+  {
+    label: 'Angry Complaint',
+    text: 'The delivery was late and customer support was incredibly rude. Very disappointed.'
+  },
+  {
+    label: 'Neutral Update',
+    text: 'The team product sync meeting is scheduled for 3 PM tomorrow.'
+  }
 ]
+
+const TOUR_STEPS = [
+  {
+    title: '1. Analyze Any Text or CSV',
+    description:
+      'Paste a customer review, tweet, or emoji here—or upload a CSV file of up to 25 rows—and Gemini AI detects the mood, emotion, and key topics.'
+  },
+  {
+    title: '2. Instant Breakdown & Quick Stats',
+    description:
+      'See the sentiment score (-1.0 to +1.0), dominant emotion (joy, frustration, gratitude), and live percentage split across all analyzed texts.'
+  },
+  {
+    title: '3. Visual Trends & Topic Cloud',
+    description:
+      'Track how customer sentiment shifts over time on the line chart, check overall mood on the gauge, and spot recurring keywords in the Topic Cloud.'
+  },
+  {
+    title: '4. Live Stream & Negative Alerts',
+    description:
+      'Toggle "Simulate Live Feed" in the top bar to watch real-time posts arrive at a readable pace, and click the Bell icon to inspect negative alerts.'
+  }
+]
+
+const LIVE_FEED_SAMPLES = [
+  {
+    source: 'Twitter',
+    text: 'Super fast checkout experience and the UI feels clean and snappy!',
+    sentiment: 'Positive',
+    score: 0.86,
+    emotion: 'joy',
+    confidence: 0.95,
+    explanation: 'Strong praise for speed and user interface design.',
+    keywords: ['Fast', 'Clean UI', 'Snappy']
+  },
+  {
+    source: 'Trustpilot',
+    text: 'App keeps lagging whenever I switch tabs on mobile data. Pretty buggy.',
+    sentiment: 'Negative',
+    score: -0.72,
+    emotion: 'frustration',
+    confidence: 0.91,
+    explanation: 'Reports performance lag and software bugs during navigation.',
+    keywords: ['Lag', 'Buggy', 'Mobile']
+  },
+  {
+    source: 'Twitter',
+    text: 'Updated to version 2.4 this morning. Release notes list minor backend changes.',
+    sentiment: 'Neutral',
+    score: 0.04,
+    emotion: 'calm / factual',
+    confidence: 0.88,
+    explanation: 'Purely informational statement about a software update.',
+    keywords: ['Update', 'Version 2.4']
+  },
+  {
+    source: 'Trustpilot',
+    text: 'Easy to use and saved our team hours of manual reporting every week. Amazing!',
+    sentiment: 'Positive',
+    score: 0.92,
+    emotion: 'gratitude',
+    confidence: 0.97,
+    explanation: 'Highlights ease of use and significant time savings.',
+    keywords: ['Easy to use', 'Amazing', 'Time-saving']
+  },
+  {
+    source: 'Twitter',
+    text: 'Pricing tier jumped way too high for small teams. Getting too expensive.',
+    sentiment: 'Negative',
+    score: -0.65,
+    emotion: 'disappointment',
+    confidence: 0.89,
+    explanation: 'Expresses dissatisfaction with recent price increases.',
+    keywords: ['Expensive', 'Pricing']
+  }
+]
+
+function parseCsvTexts(csvContent) {
+  const lines = csvContent
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean)
+
+  if (!lines.length) return []
+
+  const splitRow = (row) => {
+    const cells = []
+    let current = ''
+    let inQuotes = false
+    for (let i = 0; i < row.length; i++) {
+      const ch = row[i]
+      if (ch === '"') {
+        inQuotes = !inQuotes
+      } else if (ch === ',' && !inQuotes) {
+        cells.push(current.trim())
+        current = ''
+      } else {
+        current += ch
+      }
+    }
+    cells.push(current.trim())
+    return cells
+  }
+
+  const headerCells = splitRow(lines[0]).map(h => h.toLowerCase())
+  const preferredCols = ['text', 'review', 'tweet', 'comment', 'feedback', 'content', 'message']
+  let targetCol = headerCells.findIndex(h => preferredCols.includes(h))
+  const hasHeader = targetCol !== -1
+
+  if (!hasHeader) {
+    targetCol = headerCells.length > 1 ? 1 : 0
+  }
+
+  const dataLines = hasHeader ? lines.slice(1) : lines
+  return dataLines
+    .map(line => splitRow(line)[targetCol] || '')
+    .map(cell => cell.replace(/^"|"$/g, '').trim())
+    .filter(Boolean)
+    .slice(0, 25)
+}
 
 function formatErrorDetail(detail, fallback) {
   if (!detail) return fallback
@@ -43,49 +178,113 @@ function scoreLabel(score) {
   return 'Near neutral'
 }
 
-function StatCard({ icon: Icon, label, value, detail, color }) {
-  return (
-    <div className="stat-card">
-      <div className="stat-top">
-        <span>{label}</span>
-        <span className="stat-icon" style={{ color }}>
-          <Icon size={18} />
-        </span>
-      </div>
-      <div className="stat-value">{value}</div>
-      <div className="stat-detail">{detail}</div>
-    </div>
-  )
-}
-
 export default function App() {
+  const [activeTab, setActiveTab] = useState('dashboard')
   const [text, setText] = useState('')
+  const [searchQuery, setSearchQuery] = useState('')
   const [result, setResult] = useState(null)
-  const [history, setHistory] = useState([])
+  const [selectedDetail, setSelectedDetail] = useState(null)
+
+  const [history, setHistory] = useState(() => {
+    try {
+      const saved = localStorage.getItem('sentify_history')
+      return saved ? JSON.parse(saved) : []
+    } catch {
+      return []
+    }
+  })
+
+  // Onboarding & Interactive Tour state
+  const [showWelcome, setShowWelcome] = useState(() => {
+    return localStorage.getItem('sentify_hide_welcome') !== 'true'
+  })
+  const [tourStep, setTourStep] = useState(null) // 0..3 or null
+
+  const [openMenu, setOpenMenu] = useState(null)
+  const [readAlertIds, setReadAlertIds] = useState(() => new Set())
+  const [workspaceName, setWorkspaceName] = useState(
+    () => localStorage.getItem('sentify_workspace') || 'Workspace'
+  )
+  const [alertThreshold, setAlertThreshold] = useState(-0.4)
+
   const [loading, setLoading] = useState(false)
+  const [batchLoading, setBatchLoading] = useState(false)
   const [error, setError] = useState('')
   const [health, setHealth] = useState('checking')
+  const [ambientEnabled, setAmbientEnabled] = useState(true)
+
+  // Live Feed Simulator state (Default 7500ms = comfortable reading speed)
+  const [liveSimActive, setLiveSimActive] = useState(false)
+  const [streamIntervalMs, setStreamIntervalMs] = useState(7500)
+  const [feedSentimentFilter, setFeedSentimentFilter] = useState('All')
+  const [feedSourceFilter, setFeedSourceFilter] = useState('All')
+
+  const simIndexRef = useRef(0)
+  const fileInputRef = useRef(null)
+  const topbarActionsRef = useRef(null)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('sentify_history', JSON.stringify(history))
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [history])
+
+  useEffect(() => {
+    localStorage.setItem('sentify_workspace', workspaceName)
+  }, [workspaceName])
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (topbarActionsRef.current && !topbarActionsRef.current.contains(e.target)) {
+        setOpenMenu(null)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
 
   useEffect(() => {
     fetch(`${API_BASE}/api/health`)
-      .then(response => response.ok ? response.json() : Promise.reject())
+      .then(response => (response.ok ? response.json() : Promise.reject()))
       .then(data => {
         setHealth(data.api_key_configured ? 'ready' : 'missing')
       })
       .catch(() => setHealth('offline'))
   }, [])
 
-  const counts = useMemo(() => {
-    return ['Positive', 'Negative', 'Neutral'].map(name => ({
-      name,
-      value: history.filter(item => item.sentiment === name).length
-    }))
-  }, [history])
+  // Slower, comfortable live stream interval
+  useEffect(() => {
+    if (!liveSimActive) return
 
-  const analyze = async (event) => {
-    event?.preventDefault()
+    const pushSimulatedItem = () => {
+      const sample = LIVE_FEED_SAMPLES[simIndexRef.current % LIVE_FEED_SAMPLES.length]
+      simIndexRef.current += 1
 
-    if (!text.trim()) {
+      const item = {
+        ...sample,
+        id: Date.now() + Math.random(),
+        originalText: sample.text,
+        createdAt: new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit'
+        })
+      }
+
+      setResult(item)
+      setHistory(old => [item, ...old].slice(0, 50))
+    }
+
+    pushSimulatedItem()
+    const timer = setInterval(pushSimulatedItem, streamIntervalMs)
+    return () => clearInterval(timer)
+  }, [liveSimActive, streamIntervalMs])
+
+  const runAnalysis = async (inputText) => {
+    const trimmed = inputText.trim()
+    if (!trimmed) {
       setError('Enter some text before analyzing.')
       return
     }
@@ -96,10 +295,8 @@ export default function App() {
     try {
       const response = await fetch(`${API_BASE}/api/analyze`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ text: text.trim() })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: trimmed })
       })
 
       const rawBody = await response.text()
@@ -118,18 +315,138 @@ export default function App() {
 
       const item = {
         ...data,
-        originalText: text.trim(),
-        createdAt: new Date().toLocaleTimeString()
+        id: Date.now(),
+        source: 'Direct',
+        originalText: trimmed,
+        createdAt: new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit'
+        })
       }
 
       setResult(item)
-      setHistory(old => [item, ...old].slice(0, 20))
-
+      setHistory(old => [item, ...old].slice(0, 50))
     } catch (err) {
       setError(err.message || 'Could not reach the backend. Is FastAPI running?')
     } finally {
       setLoading(false)
     }
+  }
+
+  const analyze = async (event) => {
+    event?.preventDefault()
+    await runAnalysis(text)
+  }
+
+  const handleTryDemoNow = async () => {
+    const demoText = examples[0].text
+    setText(demoText)
+    await runAnalysis(demoText)
+  }
+
+  const dismissWelcome = () => {
+    setShowWelcome(false)
+    localStorage.setItem('sentify_hide_welcome', 'true')
+  }
+
+  const handleCsvUpload = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    setError('')
+    setBatchLoading(true)
+
+    try {
+      const content = await file.text()
+      const texts = parseCsvTexts(content)
+
+      if (!texts.length) {
+        throw new Error('Could not find valid text rows in that CSV file.')
+      }
+
+      const response = await fetch(`${API_BASE}/api/analyze-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texts })
+      })
+
+      const data = await response.json()
+      if (!response.ok) {
+        throw new Error(formatErrorDetail(data.detail, `Batch failed (HTTP ${response.status}).`))
+      }
+
+      const timestamp = new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      })
+
+      const batchItems = (data.results || []).map((res, idx) => ({
+        ...res,
+        id: Date.now() + idx,
+        source: 'CSV Batch',
+        originalText: texts[idx] || 'CSV Row',
+        createdAt: timestamp
+      }))
+
+      if (batchItems.length) {
+        setResult(batchItems[0])
+        setHistory(old => [...batchItems.reverse(), ...old].slice(0, 50))
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to process CSV batch.')
+    } finally {
+      setBatchLoading(false)
+    }
+  }
+
+  const exportSessionCsv = () => {
+    if (!history.length) return
+    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`
+    const rows = [
+      ['Timestamp', 'Source', 'Sentiment', 'Score', 'Emotion', 'Confidence', 'Keywords', 'Text'].join(','),
+      ...history.map(item =>
+        [
+          escapeCsv(item.createdAt),
+          escapeCsv(item.source || 'Direct'),
+          escapeCsv(item.sentiment),
+          item.score,
+          escapeCsv(item.emotion),
+          item.confidence,
+          escapeCsv((item.keywords || []).join('; ')),
+          escapeCsv(item.originalText)
+        ].join(',')
+      )
+    ].join('\n')
+
+    const blob = new Blob([rows], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `sentify_report_${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const downloadSampleCsv = () => {
+    const sampleCsv = [
+      'source,text',
+      'Twitter,"Love the new dark mode dashboard, super intuitive!"',
+      'Trustpilot,"Customer support took 3 days to reply and still did not fix the bug."',
+      'Twitter,"The scheduled maintenance window starts at midnight UTC."',
+      'Trustpilot,"Fastest onboarding workflow we have used all year. Worth every penny."',
+      'Twitter,"Checkout page froze twice on Safari."'
+    ].join('\n')
+
+    const blob = new Blob([sampleCsv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'sentify_sample_batch.csv'
+    link.click()
+    URL.revokeObjectURL(url)
   }
 
   const reset = () => {
@@ -138,449 +455,1275 @@ export default function App() {
     setError('')
   }
 
-  const sentimentColor = result
-    ? COLORS[result.sentiment] || COLORS.Neutral
-    : '#64748b'
+  const alerts = useMemo(() => {
+    return history
+      .filter(item => item.sentiment === 'Negative' || item.score <= alertThreshold)
+      .slice(0, 10)
+  }, [history, alertThreshold])
 
-  const avgScore = history.length
-    ? history.reduce((sum, item) => sum + item.score, 0) / history.length
-    : 0
+  const unreadAlertsCount = useMemo(() => {
+    return alerts.filter(a => !readAlertIds.has(a.id)).length
+  }, [alerts, readAlertIds])
 
-  const pieData = counts.filter(item => item.value > 0)
+  const markAllAlertsRead = () => {
+    setReadAlertIds(new Set(alerts.map(a => a.id)))
+  }
+
+  const stats = useMemo(() => {
+    const total = history.length
+    const pos = history.filter(i => i.sentiment === 'Positive').length
+    const neu = history.filter(i => i.sentiment === 'Neutral').length
+    const neg = history.filter(i => i.sentiment === 'Negative').length
+
+    const posPct = total ? Math.round((pos / total) * 100) : 0
+    const neuPct = total ? Math.round((neu / total) * 100) : 0
+    const negPct = total ? Math.round((neg / total) * 100) : 0
+
+    const avgScore = total
+      ? history.reduce((sum, item) => sum + (item.score || 0), 0) / total
+      : 0
+
+    let dominantLabel = 'No Data'
+    let dominantPct = 0
+    let dominantColor = '#14b8a6'
+
+    if (total > 0) {
+      if (pos >= neu && pos >= neg) {
+        dominantLabel = 'Positive'
+        dominantPct = posPct
+        dominantColor = COLORS.Positive
+      } else if (neg >= pos && neg >= neu) {
+        dominantLabel = 'Negative'
+        dominantPct = negPct
+        dominantColor = COLORS.Negative
+      } else {
+        dominantLabel = 'Neutral'
+        dominantPct = neuPct
+        dominantColor = COLORS.Neutral
+      }
+    }
+
+    return { total, pos, neu, neg, posPct, neuPct, negPct, avgScore, dominantLabel, dominantPct, dominantColor }
+  }, [history])
+
+  const trendData = useMemo(() => {
+    const chronological = [...history].reverse().slice(-15)
+    return chronological.map((item, idx) => ({
+      step: `#${idx + 1}`,
+      time: item.createdAt,
+      Positive: item.sentiment === 'Positive' ? Math.round(item.confidence * 100) : 14,
+      Neutral: item.sentiment === 'Neutral' ? Math.round(item.confidence * 100) : 14,
+      Negative: item.sentiment === 'Negative' ? Math.round(item.confidence * 100) : 14
+    }))
+  }, [history])
+
+  const topicWords = useMemo(() => {
+    const map = new Map()
+    history.forEach(item => {
+      ; (item.keywords || []).forEach(rawWord => {
+        const key = rawWord.toLowerCase().trim()
+        if (!key) return
+        const existing = map.get(key) || { word: rawWord, count: 0, sentiment: item.sentiment }
+        existing.count += 1
+        existing.sentiment = item.sentiment
+        map.set(key, existing)
+      })
+    })
+    return Array.from(map.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 14)
+  }, [history])
+
+  const filteredHistory = useMemo(() => {
+    if (!searchQuery.trim()) return history
+    const q = searchQuery.toLowerCase()
+    return history.filter(
+      item =>
+        item.originalText.toLowerCase().includes(q) ||
+        item.sentiment.toLowerCase().includes(q) ||
+        item.source?.toLowerCase().includes(q) ||
+        item.emotion?.toLowerCase().includes(q)
+    )
+  }, [history, searchQuery])
+
+  const liveFilteredStream = useMemo(() => {
+    return filteredHistory
+      .filter(item => feedSentimentFilter === 'All' || item.sentiment === feedSentimentFilter)
+      .filter(item => feedSourceFilter === 'All' || (item.source || 'Direct') === feedSourceFilter)
+  }, [filteredHistory, feedSentimentFilter, feedSourceFilter])
+
+  const gaugeData = stats.total
+    ? [
+      { name: stats.dominantLabel, value: stats.dominantPct, color: stats.dominantColor },
+      { name: 'Remainder', value: Math.max(0, 100 - stats.dominantPct), color: '#1e293b' }
+    ]
+    : [{ name: 'Empty', value: 100, color: '#1e293b' }]
+
+  const prefersReducedMotion = useReducedMotion()
+  const sentimentColor = result ? COLORS[result.sentiment] || COLORS.Neutral : '#14b8a6'
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark">
-            <Brain size={22} />
-          </div>
-          <div>
-            <strong>Sentiment Studio</strong>
-            <small>Everything-Proof Analyzer</small>
-          </div>
-        </div>
+    <MotionConfig reducedMotion="user">
+      <div className="sentify-shell">
+        {!prefersReducedMotion && ambientEnabled && (
+          <Suspense fallback={null}>
+            <AmbientScene3D accentColor={sentimentColor} />
+          </Suspense>
+        )}
 
-        <div className={`api-status ${health}`}>
-          <span className="status-dot" />
-          {health === 'ready'
-            ? 'Gemini connected'
-            : health === 'missing'
-              ? 'API key missing'
-              : health === 'offline'
-                ? 'Backend offline'
-                : 'Checking API'}
-        </div>
-      </header>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".csv,text/csv"
+          onChange={handleCsvUpload}
+          style={{ display: 'none' }}
+        />
 
-      <main className="main-content">
-        <section className="hero">
-          <div className="eyebrow">
-            <Sparkles size={14} />
-            AI-POWERED TEXT INTELLIGENCE
-          </div>
-
-          <h1>
-            Understand the <span>feeling</span>
-            <br />
-            behind every word.
-          </h1>
-
-          <p>
-            Analyze sentiment, uncover emotions, and turn text into clear
-            insights with Gemini AI.
-          </p>
-        </section>
-
-        <section className="workspace">
-          <div className="panel input-panel">
-            <div className="panel-heading">
-              <div>
-                <div className="section-kicker">ANALYSIS INPUT</div>
-                <h2>Enter your text</h2>
-              </div>
-              <MessageSquareText size={21} />
+        {/* Left Navigation Sidebar */}
+        <aside className="sidebar">
+          <div className="sidebar-brand">
+            <div className="brand-logo">
+              <Brain size={20} />
             </div>
+            <div>
+              <span>Sentify</span>
+              <small className="brand-sub">AI Sentiment Studio</small>
+            </div>
+          </div>
 
-            <form onSubmit={analyze}>
-              <textarea
-                value={text}
-                onChange={event => setText(event.target.value)}
-                maxLength={5000}
-                placeholder="Paste a review, comment, message, or any text you want to understand..."
-              />
+          <nav className="sidebar-nav">
+            <button
+              className={`nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
+              onClick={() => setActiveTab('dashboard')}
+            >
+              <LayoutDashboard size={17} />
+              <span>Dashboard</span>
+            </button>
+            <button
+              className={`nav-item ${activeTab === 'live' ? 'active' : ''}`}
+              onClick={() => setActiveTab('live')}
+            >
+              <Radio size={17} />
+              <span>Live Feed</span>
+              {liveSimActive && <span className="live-dot" />}
+            </button>
+            <button
+              className={`nav-item ${activeTab === 'reports' ? 'active' : ''}`}
+              onClick={() => setActiveTab('reports')}
+            >
+              <FileBarChart2 size={17} />
+              <span>Reports</span>
+            </button>
+            <button
+              className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
+              onClick={() => setActiveTab('settings')}
+            >
+              <Settings size={17} />
+              <span>Settings</span>
+            </button>
+            <button
+              className={`nav-item ${activeTab === 'help' ? 'active' : ''}`}
+              onClick={() => setActiveTab('help')}
+            >
+              <HelpCircle size={17} />
+              <span>Help</span>
+            </button>
+          </nav>
 
-              <div className="input-meta">
-                <span>{text.length.toLocaleString()} / 5,000 characters</span>
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={reset}
-                >
-                  <RotateCcw size={14} />
-                  Clear
-                </button>
-              </div>
+          <div className="sidebar-footer">
+            <div className={`api-pill ${health}`}>
+              <span className="status-dot" />
+              <span>
+                {health === 'ready'
+                  ? 'Gemini API Ready'
+                  : health === 'missing'
+                    ? 'API Key Missing'
+                    : health === 'offline'
+                      ? 'FastAPI Offline'
+                      : 'Connecting...'}
+              </span>
+            </div>
+          </div>
+        </aside>
 
-              <div className="examples">
-                <span>TRY AN EXAMPLE</span>
-                {examples.map((example, index) => (
-                  <button
-                    type="button"
-                    key={index}
-                    onClick={() => setText(example)}
-                  >
-                    Example {index + 1}
-                  </button>
-                ))}
-              </div>
+        {/* Main Workspace Area */}
+        <div className="main-area">
+          <header className="topbar">
+            <div className="topbar-title">
+              <h1>SENTIMENT ANALYZER</h1>
 
               <button
-                className="primary-button"
-                type="submit"
-                disabled={loading || !text.trim()}
+                type="button"
+                className={`sim-toggle-btn ${liveSimActive ? 'running' : ''}`}
+                onClick={() => setLiveSimActive(v => !v)}
+                title="Stream sample social posts every few seconds"
               >
-                {loading ? (
-                  <>
-                    <LoaderCircle className="spin" size={18} />
-                    Analyzing with Gemini...
-                  </>
-                ) : (
-                  <>
-                    <WandSparkles size={18} />
-                    Analyze sentiment
-                  </>
-                )}
+                {liveSimActive ? <Pause size={13} /> : <Play size={13} />}
+                <span>
+                  {liveSimActive
+                    ? `Live Stream: ON (${(streamIntervalMs / 1000).toFixed(1)}s)`
+                    : 'Simulate Live Feed'}
+                </span>
               </button>
-            </form>
 
-            {error && (
-              <div className="error-message">
-                <CircleAlert size={17} />
-                {error}
-              </div>
-            )}
-
-            <div className="privacy-note">
-              Your text is sent to Gemini for analysis. Avoid entering
-              passwords or sensitive personal information.
-            </div>
-          </div>
-
-          <div className="panel result-panel">
-            <div className="panel-heading">
-              <div>
-                <div className="section-kicker">AI INSIGHTS</div>
-                <h2>Analysis result</h2>
-              </div>
-              <Activity size={21} />
+              <button
+                type="button"
+                className="tour-launch-btn"
+                onClick={() => {
+                  setActiveTab('dashboard')
+                  setTourStep(0)
+                }}
+              >
+                <Compass size={13} />
+                <span>Quick Tour</span>
+              </button>
             </div>
 
-            {!result ? (
-              <div className="empty-state">
-                <div className="empty-icon">
-                  <Brain size={34} />
-                </div>
-                <h3>Your insights will appear here</h3>
-                <p>
-                  Enter text and run an analysis to see its sentiment,
-                  emotional tone, and score.
-                </p>
-                <div className="empty-tags">
-                  <span>Sentiment</span>
-                  <span>Emotion</span>
-                  <span>Confidence</span>
-                </div>
+            <div className="topbar-actions" ref={topbarActionsRef}>
+              <div className="search-box">
+                <Search size={15} />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Search analyzed feed..."
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="search-clear"
+                    onClick={() => setSearchQuery('')}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
-            ) : (
-              <div className="result-content">
-                <div
-                  className="sentiment-banner"
-                  style={{ '--sentiment': sentimentColor }}
+
+              {/* Insights Summary Popover Button */}
+              <div className="menu-anchor">
+                <button
+                  type="button"
+                  className={`icon-btn ${openMenu === 'insights' ? 'active' : ''}`}
+                  title="Quick Session Insights"
+                  onClick={() => setOpenMenu(m => (m === 'insights' ? null : 'insights'))}
                 >
-                  <div className="sentiment-symbol">
-                    {result.sentiment === 'Positive'
-                      ? '☺'
-                      : result.sentiment === 'Negative'
-                        ? '☹'
-                        : '◉'}
-                  </div>
+                  <MessageSquare size={17} />
+                </button>
 
-                  <div>
-                    <span>OVERALL SENTIMENT</span>
-                    <strong>{result.sentiment}</strong>
-                    <small>{scoreLabel(result.score)}</small>
-                  </div>
-
-                  <div className="confidence">
-                    <strong>{Math.round(result.confidence * 100)}%</strong>
-                    <span>confidence</span>
-                  </div>
-                </div>
-
-                <div className="result-metrics">
-                  <div>
-                    <span>Sentiment score</span>
-                    <strong>
-                      {result.score > 0 ? '+' : ''}
-                      {result.score.toFixed(2)}
-                    </strong>
-
-                    <div className="score-track">
-                      <div className="score-mid" />
-                      <div
-                        className="score-marker"
-                        style={{
-                          left: `${((result.score + 1) / 2) * 100}%`
-                        }}
-                      />
-                    </div>
-
-                    <div className="score-labels">
-                      <span>-1 Negative</span>
-                      <span>+1 Positive</span>
-                    </div>
-                  </div>
-
-                  <div className="emotion-box">
-                    <span>DOMINANT EMOTION</span>
-                    <strong>
-                      <Heart size={18} />
-                      {result.emotion}
-                    </strong>
-                  </div>
-                </div>
-
-                <div className="explanation">
-                  <span>WHY THIS RESULT?</span>
-                  <p>{result.explanation}</p>
-                </div>
-
-                <div className="keywords">
-                  <span>KEYWORDS</span>
-                  <div>
-                    {result.keywords?.length
-                      ? result.keywords.map((keyword, index) => (
-                        <em key={index}>{keyword}</em>
-                      ))
-                      : <em>None detected</em>}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-
-        <section className="dashboard">
-          <div className="section-title">
-            <div>
-              <div className="section-kicker">YOUR SESSION</div>
-              <h2>Analysis dashboard</h2>
-            </div>
-            <span className="session-count">
-              {history.length} analyses
-            </span>
-          </div>
-
-          <div className="stats-grid">
-            <StatCard
-              icon={ChartNoAxesCombined}
-              label="Total analyzed"
-              value={history.length}
-              detail="This browser session"
-              color="#6478e8"
-            />
-
-            <StatCard
-              icon={CheckCircle2}
-              label="Positive"
-              value={counts[0].value}
-              detail="Positive classifications"
-              color={COLORS.Positive}
-            />
-
-            <StatCard
-              icon={CircleAlert}
-              label="Negative"
-              value={counts[1].value}
-              detail="Negative classifications"
-              color={COLORS.Negative}
-            />
-
-            <StatCard
-              icon={Activity}
-              label="Average score"
-              value={history.length ? avgScore.toFixed(2) : '—'}
-              detail="Range: -1 to +1"
-              color="#8b70d6"
-            />
-          </div>
-
-          <div className="charts-grid">
-            <div className="panel chart-panel">
-              <div className="chart-heading">
-                <div>
-                  <h3>Sentiment distribution</h3>
-                  <p>Breakdown of your analyzed texts</p>
-                </div>
-              </div>
-
-              {pieData.length ? (
-                <div className="chart-wrap">
-                  <ResponsiveContainer width="100%" height={220}>
-                    <PieChart>
-                      <Pie
-                        data={pieData}
-                        dataKey="value"
-                        nameKey="name"
-                        innerRadius={58}
-                        outerRadius={84}
-                        paddingAngle={4}
-                      >
-                        {pieData.map(entry => (
-                          <Cell
-                            key={entry.name}
-                            fill={COLORS[entry.name]}
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip />
-                    </PieChart>
-                  </ResponsiveContainer>
-
-                  <div className="legend">
-                    {counts.map(item => (
-                      <div key={item.name}>
-                        <i style={{ background: COLORS[item.name] }} />
-                        {item.name}
-                        <b>{item.value}</b>
+                <AnimatePresence>
+                  {openMenu === 'insights' && (
+                    <motion.div
+                      className="topbar-popover"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 6 }}
+                    >
+                      <div className="popover-head">
+                        <strong>Session Pulse</strong>
+                        <span className="muted-tag">{stats.total} items</span>
                       </div>
+                      <div className="popover-stats-mini">
+                        <div>
+                          <span>Avg Polarity</span>
+                          <strong>
+                            {stats.total
+                              ? stats.avgScore > 0
+                                ? `+${stats.avgScore.toFixed(2)}`
+                                : stats.avgScore.toFixed(2)
+                              : '—'}
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Dominant</span>
+                          <strong style={{ color: stats.dominantColor }}>{stats.dominantLabel}</strong>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="popover-action-btn"
+                        disabled={!history.length}
+                        onClick={() => {
+                          exportSessionCsv()
+                          setOpenMenu(null)
+                        }}
+                      >
+                        <Download size={14} /> Export Session CSV
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* Working Notification Bell */}
+              <div className="menu-anchor">
+                <button
+                  type="button"
+                  className={`icon-btn ${openMenu === 'notifications' ? 'active' : ''}`}
+                  title="Sentiment Alerts"
+                  onClick={() => setOpenMenu(m => (m === 'notifications' ? null : 'notifications'))}
+                >
+                  <Bell size={17} />
+                  {unreadAlertsCount > 0 && (
+                    <span className="notif-count">{unreadAlertsCount}</span>
+                  )}
+                </button>
+
+                <AnimatePresence>
+                  {openMenu === 'notifications' && (
+                    <motion.div
+                      className="topbar-popover wide"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 6 }}
+                    >
+                      <div className="popover-head">
+                        <strong>Negative Sentiment Alerts</strong>
+                        {unreadAlertsCount > 0 && (
+                          <button type="button" className="text-link-btn" onClick={markAllAlertsRead}>
+                            <Check size={12} /> Mark all read
+                          </button>
+                        )}
+                      </div>
+
+                      {alerts.length > 0 ? (
+                        <div className="alert-list">
+                          {alerts.map(alert => {
+                            const isUnread = !readAlertIds.has(alert.id)
+                            return (
+                              <button
+                                key={alert.id}
+                                type="button"
+                                className={`alert-item ${isUnread ? 'unread' : ''}`}
+                                onClick={() => {
+                                  setReadAlertIds(prev => new Set(prev).add(alert.id))
+                                  setSelectedDetail(alert)
+                                  setOpenMenu(null)
+                                }}
+                              >
+                                <AlertTriangle size={15} className="alert-icon" />
+                                <div className="alert-body">
+                                  <p>{alert.originalText}</p>
+                                  <span>
+                                    Score {alert.score.toFixed(2)} · {alert.emotion} · {alert.createdAt}
+                                  </span>
+                                </div>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <div className="popover-empty">
+                          No negative sentiment alerts triggered yet.
+                        </div>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* Editable Workspace Profile Chip */}
+              <div className="menu-anchor">
+                <button
+                  type="button"
+                  className="workspace-chip"
+                  onClick={() => setOpenMenu(m => (m === 'profile' ? null : 'profile'))}
+                >
+                  <User size={15} />
+                  <span>{workspaceName}</span>
+                </button>
+
+                <AnimatePresence>
+                  {openMenu === 'profile' && (
+                    <motion.div
+                      className="topbar-popover"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 6 }}
+                    >
+                      <div className="popover-head">
+                        <strong>Workspace Settings</strong>
+                      </div>
+                      <label className="popover-field">
+                        <span>Workspace Label</span>
+                        <input
+                          type="text"
+                          value={workspaceName}
+                          maxLength={20}
+                          onChange={e => setWorkspaceName(e.target.value)}
+                          placeholder="My Workspace"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="popover-menu-link"
+                        onClick={() => {
+                          setActiveTab('reports')
+                          setOpenMenu(null)
+                        }}
+                      >
+                        <FileBarChart2 size={14} /> View Full Report
+                      </button>
+                      <button
+                        type="button"
+                        className="popover-menu-link"
+                        onClick={() => {
+                          setActiveTab('settings')
+                          setOpenMenu(null)
+                        }}
+                      >
+                        <Settings size={14} /> Preferences
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+          </header>
+
+          <main className="dashboard-canvas">
+            {/* Interactive Guided Tour Overlay Banner */}
+            <AnimatePresence>
+              {tourStep !== null && (
+                <motion.div
+                  className="tour-banner"
+                  initial={{ opacity: 0, y: -12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -12 }}
+                >
+                  <div className="tour-content">
+                    <span className="tour-step-badge">
+                      Step {tourStep + 1} of {TOUR_STEPS.length}
+                    </span>
+                    <div>
+                      <strong>{TOUR_STEPS[tourStep].title}</strong>
+                      <p>{TOUR_STEPS[tourStep].description}</p>
+                    </div>
+                  </div>
+
+                  <div className="tour-controls">
+                    <button
+                      type="button"
+                      className="pill-btn"
+                      onClick={() => setTourStep(null)}
+                    >
+                      Close
+                    </button>
+                    {tourStep > 0 && (
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        onClick={() => setTourStep(s => s - 1)}
+                      >
+                        Back
+                      </button>
+                    )}
+                    {tourStep < TOUR_STEPS.length - 1 ? (
+                      <button
+                        type="button"
+                        className="analyze-btn"
+                        onClick={() => setTourStep(s => s + 1)}
+                      >
+                        Next <ArrowRight size={14} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="analyze-btn"
+                        onClick={() => setTourStep(null)}
+                      >
+                        Done <Check size={14} />
+                      </button>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* TAB 1: DASHBOARD OVERVIEW */}
+            {activeTab === 'dashboard' && (
+              <>
+                {/* First-Time Visitor Onboarding Explainer Card */}
+                {showWelcome && (
+                  <div className="welcome-card">
+                    <div className="welcome-top">
+                      <div>
+                        <span className="welcome-eyebrow">NEW HERE? START IN 10 SECONDS</span>
+                        <h2>Understand customer mood & emotions behind any text</h2>
+                        <p>
+                          Sentify uses Gemini AI to classify reviews, tweets, or feedback into <strong>Positive</strong>, <strong>Neutral</strong>, or <strong>Negative</strong>—extracting emotions, confidence scores, and key topics automatically.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={dismissWelcome}
+                        title="Dismiss guide"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+
+                    <div className="welcome-steps">
+                      <div className="w-step">
+                        <span className="w-num">1</span>
+                        <div>
+                          <strong>Paste Text or Upload CSV</strong>
+                          <small>Type a review, emoji, or batch CSV file</small>
+                        </div>
+                      </div>
+                      <div className="w-step">
+                        <span className="w-num">2</span>
+                        <div>
+                          <strong>AI Emotion & Score</strong>
+                          <small>Instant -1.0 to +1.0 polarity & explanation</small>
+                        </div>
+                      </div>
+                      <div className="w-step">
+                        <span className="w-num">3</span>
+                        <div>
+                          <strong>Monitor Trends & Alerts</strong>
+                          <small>Track live shifts & get negative alerts</small>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="analyze-btn demo-cta-btn"
+                        onClick={handleTryDemoNow}
+                        disabled={loading}
+                      >
+                        <WandSparkles size={15} />
+                        <span>Try Sample Analysis Now</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid-row-asymmetric">
+                  <TiltCard
+                    className={`dash-card input-card ${tourStep === 0 ? 'tour-highlight' : ''}`}
+                    maxTilt={1.5}
+                  >
+                    <div className="card-header">
+                      <div>
+                        <h2>Text Input Area</h2>
+                        <span className="card-sub">Paste any review, tweet, or emoji—or pick a quick sample</span>
+                      </div>
+                      <div className="example-pills">
+                        <button
+                          type="button"
+                          className="pill-btn csv-pill"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={batchLoading}
+                        >
+                          {batchLoading ? (
+                            <LoaderCircle className="spin" size={12} />
+                          ) : (
+                            <Upload size={12} />
+                          )}
+                          <span>{batchLoading ? 'Processing CSV...' : 'Upload CSV'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="pill-btn"
+                          onClick={downloadSampleCsv}
+                          title="Download sample CSV batch"
+                        >
+                          <Download size={12} />
+                          <span>Sample CSV</span>
+                        </button>
+                        {examples.map((ex, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            className="pill-btn"
+                            onClick={() => setText(ex.text)}
+                          >
+                            {ex.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <form onSubmit={analyze} className="input-form">
+                      <div className="textarea-wrapper">
+                        <textarea
+                          value={text}
+                          onChange={e => setText(e.target.value)}
+                          maxLength={5000}
+                          placeholder="Try typing: 'The new update is super fast, though checkout took a while...'"
+                        />
+
+                        <div className="textarea-toolbar">
+                          <span className="char-count">
+                            {text.length.toLocaleString()} / 5,000
+                            {text && (
+                              <button type="button" className="clear-link" onClick={reset}>
+                                <RotateCcw size={12} /> Clear
+                              </button>
+                            )}
+                          </span>
+
+                          <button
+                            type="submit"
+                            className="analyze-btn"
+                            disabled={loading || !text.trim()}
+                          >
+                            {loading ? (
+                              <>
+                                <LoaderCircle className="spin" size={15} />
+                                Analyzing...
+                              </>
+                            ) : (
+                              <>
+                                <WandSparkles size={15} />
+                                Analyze Sentiment
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+
+                    {error && (
+                      <div className="error-banner">
+                        <CircleAlert size={15} />
+                        <span>{error}</span>
+                      </div>
+                    )}
+
+                    <AnimatePresence mode="wait">
+                      {result && (
+                        <motion.div
+                          key={result.id}
+                          className="latest-result-strip"
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0 }}
+                          style={{ borderColor: `${sentimentColor}55` }}
+                        >
+                          <div className="result-strip-top">
+                            <span
+                              className="sentiment-tag"
+                              style={{
+                                background: `${sentimentColor}22`,
+                                color: sentimentColor
+                              }}
+                            >
+                              {result.sentiment} ({result.score > 0 ? '+' : ''}
+                              {result.score.toFixed(2)})
+                            </span>
+                            <span className="meta-chip">
+                              Emotion: <strong>{result.emotion}</strong>
+                            </span>
+                            <span className="meta-chip">
+                              Confidence: <strong>{Math.round(result.confidence * 100)}%</strong>
+                            </span>
+                            <span className="meta-chip muted">{scoreLabel(result.score)}</span>
+                          </div>
+                          <p className="result-explanation">{result.explanation}</p>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </TiltCard>
+
+                  <TiltCard
+                    className={`dash-card quick-stats-card ${tourStep === 1 ? 'tour-highlight' : ''}`}
+                    maxTilt={2}
+                  >
+                    <div className="card-header">
+                      <div>
+                        <h2>Quick Stats</h2>
+                        <span className="card-sub">Live breakdown of all analyzed texts</span>
+                      </div>
+                      <Activity size={16} className="muted-icon" />
+                    </div>
+
+                    <div className="quick-stats-grid">
+                      <div className="q-stat border-teal">
+                        <span className="q-label">Total Analyzed</span>
+                        <strong className="q-value">{stats.total}</strong>
+                      </div>
+
+                      <div className="q-stat border-green">
+                        <span className="q-label">Positive</span>
+                        <strong className="q-value">{stats.posPct}%</strong>
+                      </div>
+
+                      <div className="q-stat border-slate">
+                        <span className="q-label">Neutral</span>
+                        <strong className="q-value">{stats.neuPct}%</strong>
+                      </div>
+
+                      <div className="q-stat border-red">
+                        <span className="q-label">Negative</span>
+                        <strong className="q-value">{stats.negPct}%</strong>
+                      </div>
+                    </div>
+                  </TiltCard>
+                </div>
+
+                <div className="grid-row-asymmetric">
+                  <TiltCard
+                    className={`dash-card chart-card ${tourStep === 2 ? 'tour-highlight' : ''}`}
+                    maxTilt={1.5}
+                  >
+                    <div className="card-header">
+                      <div>
+                        <h2>Sentiment Over Time</h2>
+                        <span className="card-sub">Confidence trend across your last 15 analyses</span>
+                      </div>
+                      <div className="chart-legend-inline">
+                        <span><i style={{ background: COLORS.Positive }} /> Positive</span>
+                        <span><i style={{ background: COLORS.Neutral }} /> Neutral</span>
+                        <span><i style={{ background: COLORS.Negative }} /> Negative</span>
+                      </div>
+                    </div>
+
+                    {trendData.length > 0 ? (
+                      <div className="chart-container">
+                        <ResponsiveContainer width="100%" height={220}>
+                          <LineChart data={trendData} margin={{ top: 10, right: 16, left: -20, bottom: 0 }}>
+                            <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" vertical={false} />
+                            <XAxis dataKey="step" stroke="#64748b" fontSize={11} tickLine={false} />
+                            <YAxis domain={[0, 100]} stroke="#64748b" fontSize={11} tickLine={false} />
+                            <Tooltip
+                              contentStyle={{
+                                backgroundColor: '#0f172a',
+                                borderColor: '#1e293b',
+                                borderRadius: '8px',
+                                fontSize: '12px'
+                              }}
+                            />
+                            <Line
+                              type="monotone"
+                              dataKey="Positive"
+                              stroke={COLORS.Positive}
+                              strokeWidth={2.5}
+                              dot={{ r: 3 }}
+                            />
+                            <Line
+                              type="monotone"
+                              dataKey="Neutral"
+                              stroke={COLORS.Neutral}
+                              strokeWidth={2}
+                              dot={{ r: 2.5 }}
+                            />
+                            <Line
+                              type="monotone"
+                              dataKey="Negative"
+                              stroke={COLORS.Negative}
+                              strokeWidth={2.5}
+                              dot={{ r: 3 }}
+                            />
+                          </LineChart>
+                        </ResponsiveContainer>
+                      </div>
+                    ) : (
+                      <div className="empty-placeholder">
+                        Click "Try Sample Analysis Now" or analyze any text to plot sentiment trends.
+                      </div>
+                    )}
+                  </TiltCard>
+
+                  <TiltCard
+                    className={`dash-card gauge-card ${tourStep === 2 ? 'tour-highlight' : ''}`}
+                    maxTilt={2}
+                  >
+                    <div className="card-header">
+                      <div>
+                        <h2>Overall Sentiment</h2>
+                        <span className="card-sub">Dominant mood share</span>
+                      </div>
+                      <Sparkles size={16} className="muted-icon" />
+                    </div>
+
+                    <div className="gauge-wrapper">
+                      <ResponsiveContainer width="100%" height={210}>
+                        <PieChart>
+                          <Pie
+                            data={gaugeData}
+                            dataKey="value"
+                            innerRadius={64}
+                            outerRadius={84}
+                            startAngle={220}
+                            endAngle={-40}
+                            stroke="none"
+                            cornerRadius={8}
+                          >
+                            {gaugeData.map((entry, index) => (
+                              <Cell key={index} fill={entry.color} />
+                            ))}
+                          </Pie>
+                        </PieChart>
+                      </ResponsiveContainer>
+
+                      <div className="gauge-center">
+                        <strong>{stats.total ? `${stats.dominantPct}%` : '—'}</strong>
+                        <span>{stats.dominantLabel}</span>
+                      </div>
+                    </div>
+                  </TiltCard>
+                </div>
+
+                <div className="grid-row-asymmetric">
+                  <div className={`dash-card feed-card ${tourStep === 3 ? 'tour-highlight' : ''}`}>
+                    <div className="card-header">
+                      <div>
+                        <h2>Recent Analysis Feed</h2>
+                        <span className="card-sub">Click "Details" on any row for full AI reasoning</span>
+                      </div>
+                      <div className="example-pills">
+                        <button
+                          type="button"
+                          className="clear-link"
+                          onClick={() => setActiveTab('live')}
+                        >
+                          Open Full Stream →
+                        </button>
+                        {history.length > 0 && (
+                          <button className="clear-link" onClick={() => setHistory([])}>
+                            Clear Feed
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {filteredHistory.length > 0 ? (
+                      <div className="feed-table-wrap">
+                        <table className="feed-table">
+                          <thead>
+                            <tr>
+                              <th>Source</th>
+                              <th>Text Snippet</th>
+                              <th>Sentiment Score</th>
+                              <th>Details</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredHistory.slice(0, 8).map(item => (
+                              <tr key={item.id}>
+                                <td className="td-source">
+                                  <span className="source-pill">{item.source || 'Direct'}</span>
+                                </td>
+                                <td className="td-snippet" title={item.originalText}>
+                                  {item.originalText}
+                                </td>
+                                <td>
+                                  <span
+                                    className="feed-badge"
+                                    style={{
+                                      background: `${COLORS[item.sentiment]}22`,
+                                      color: COLORS[item.sentiment]
+                                    }}
+                                  >
+                                    {item.sentiment}
+                                  </span>
+                                </td>
+                                <td>
+                                  <button
+                                    className="details-btn"
+                                    onClick={() => setSelectedDetail(item)}
+                                  >
+                                    Details
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="empty-placeholder">
+                        {searchQuery
+                          ? `No results matching "${searchQuery}".`
+                          : 'No analyzed entries yet. Submit text above or start the Live Feed Simulator.'}
+                      </div>
+                    )}
+                  </div>
+
+                  <TiltCard className="dash-card cloud-card" maxTilt={2}>
+                    <div className="card-header">
+                      <div>
+                        <h2>Topic Cloud</h2>
+                        <span className="card-sub">Key themes extracted by Gemini</span>
+                      </div>
+                    </div>
+
+                    {topicWords.length > 0 ? (
+                      <div className="word-cloud">
+                        {topicWords.map((w, idx) => {
+                          const size = Math.min(24, 13 + w.count * 3)
+                          return (
+                            <span
+                              key={`${w.word}-${idx}`}
+                              className="cloud-word"
+                              style={{
+                                fontSize: `${size}px`,
+                                color: COLORS[w.sentiment] || '#2dd4bf'
+                              }}
+                            >
+                              {w.word}
+                            </span>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <div className="empty-placeholder">
+                        Keywords from your analyzed texts will appear here sized by frequency.
+                      </div>
+                    )}
+                  </TiltCard>
+                </div>
+              </>
+            )}
+
+            {/* TAB 2: DEDICATED LIVE FEED STREAM MONITOR */}
+            {activeTab === 'live' && (
+              <div className="live-feed-page">
+                <div className="dash-card live-header-card">
+                  <div className="live-header-left">
+                    <div className="live-title-row">
+                      <span className={`pulse-indicator ${liveSimActive ? 'active' : ''}`} />
+                      <h2>Real-Time Sentiment Stream</h2>
+                      <span className="muted-tag">
+                        {liveSimActive
+                          ? `Receiving 1 post every ${(streamIntervalMs / 1000).toFixed(1)}s`
+                          : 'Stream paused'}
+                      </span>
+                    </div>
+                    <p className="sub-text">
+                      Watch incoming social posts & reviews arrive at a comfortable reading pace, filter by sentiment, and read full explanations inline.
+                    </p>
+                  </div>
+
+                  <div className="live-header-actions">
+                    {/* Playback Speed Selector */}
+                    <div className="speed-control">
+                      <Gauge size={14} className="muted-icon" />
+                      <span>Pace:</span>
+                      {[
+                        { label: 'Relaxed (10s)', ms: 10000 },
+                        { label: 'Normal (7.5s)', ms: 7500 },
+                        { label: 'Brisk (4s)', ms: 4000 }
+                      ].map(opt => (
+                        <button
+                          key={opt.ms}
+                          type="button"
+                          className={`pill-btn ${streamIntervalMs === opt.ms ? 'csv-pill' : ''}`}
+                          onClick={() => setStreamIntervalMs(opt.ms)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      className={`sim-toggle-btn ${liveSimActive ? 'running' : ''}`}
+                      onClick={() => setLiveSimActive(v => !v)}
+                    >
+                      {liveSimActive ? <Pause size={14} /> : <Play size={14} />}
+                      <span>{liveSimActive ? 'Pause Stream' : 'Start Live Stream'}</span>
+                    </button>
+
+                    {history.length > 0 && (
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        onClick={() => setHistory([])}
+                      >
+                        <Trash2 size={13} /> Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="live-filter-bar">
+                  <div className="filter-group">
+                    <Filter size={14} className="muted-icon" />
+                    <span>Sentiment:</span>
+                    {['All', 'Positive', 'Neutral', 'Negative'].map(sent => (
+                      <button
+                        key={sent}
+                        type="button"
+                        className={`pill-btn ${feedSentimentFilter === sent ? 'csv-pill' : ''}`}
+                        onClick={() => setFeedSentimentFilter(sent)}
+                      >
+                        {sent}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="filter-group">
+                    <span>Source:</span>
+                    {['All', 'Twitter', 'Trustpilot', 'Direct', 'CSV Batch'].map(src => (
+                      <button
+                        key={src}
+                        type="button"
+                        className={`pill-btn ${feedSourceFilter === src ? 'csv-pill' : ''}`}
+                        onClick={() => setFeedSourceFilter(src)}
+                      >
+                        {src}
+                      </button>
                     ))}
                   </div>
                 </div>
-              ) : (
-                <div className="chart-empty">
-                  Run your first analysis to populate this chart.
-                </div>
-              )}
-            </div>
 
-            <div className="panel chart-panel">
-              <div className="chart-heading">
-                <div>
-                  <h3>Sentiment count</h3>
-                  <p>Number of results by category</p>
-                </div>
-              </div>
+                <div className="live-stream-list">
+                  {liveFilteredStream.map(item => {
+                    const itemColor = COLORS[item.sentiment] || COLORS.Neutral
+                    return (
+                      <motion.div
+                        key={item.id}
+                        className="dash-card stream-item-card"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.35 }}
+                        style={{ borderLeft: `4px solid ${itemColor}` }}
+                      >
+                        <div className="stream-item-top">
+                          <div className="stream-badges">
+                            <span className="source-pill">{item.source || 'Direct'}</span>
+                            <span
+                              className="feed-badge"
+                              style={{ background: `${itemColor}22`, color: itemColor }}
+                            >
+                              {item.sentiment} ({item.score > 0 ? '+' : ''}{item.score.toFixed(2)})
+                            </span>
+                            <span className="meta-chip">
+                              Emotion: <strong>{item.emotion}</strong>
+                            </span>
+                            <span className="meta-chip">
+                              Confidence: <strong>{Math.round(item.confidence * 100)}%</strong>
+                            </span>
+                          </div>
+                          <span className="td-time">{item.createdAt}</span>
+                        </div>
 
-              {history.length ? (
-                <ResponsiveContainer width="100%" height={250}>
-                  <BarChart
-                    data={counts}
-                    margin={{ top: 12, right: 8, left: -18, bottom: 0 }}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      vertical={false}
-                    />
-                    <XAxis
-                      dataKey="name"
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <YAxis
-                      allowDecimals={false}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <Tooltip />
-                    <Bar
-                      dataKey="value"
-                      radius={[7, 7, 0, 0]}
-                    >
-                      {counts.map(item => (
-                        <Cell
-                          key={item.name}
-                          fill={COLORS[item.name]}
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="chart-empty">
-                  Your sentiment comparison will appear here.
-                </div>
-              )}
-            </div>
-          </div>
+                        <p className="stream-quote">"{item.originalText}"</p>
+                        <p className="result-explanation">{item.explanation}</p>
 
-          <div className="panel history-panel">
-            <div className="chart-heading">
-              <div>
-                <h3>Recent analyses</h3>
-                <p>Latest results from this session</p>
-              </div>
+                        {item.keywords?.length > 0 && (
+                          <div className="modal-tags" style={{ marginTop: '10px' }}>
+                            {item.keywords.map((kw, i) => (
+                              <span key={i}>{kw}</span>
+                            ))}
+                          </div>
+                        )}
+                      </motion.div>
+                    )
+                  })}
 
-              <button
-                className="text-button"
-                onClick={() => setHistory([])}
-                disabled={!history.length}
-              >
-                Clear history
-              </button>
-            </div>
-
-            {history.length ? (
-              <div className="history-list">
-                {history.map((item, index) => (
-                  <div className="history-row" key={index}>
-                    <span
-                      className="history-dot"
-                      style={{ background: COLORS[item.sentiment] }}
-                    />
-
-                    <div className="history-text">
-                      <strong>{item.originalText}</strong>
-                      <small>
-                        {item.createdAt} · {item.emotion}
-                      </small>
+                  {liveFilteredStream.length === 0 && (
+                    <div className="dash-card empty-placeholder">
+                      No stream items match your current filters. Click "Start Live Stream" above or analyze text on the Dashboard.
                     </div>
-
-                    <span
-                      className="history-score"
-                      style={{ color: COLORS[item.sentiment] }}
-                    >
-                      {item.score > 0 ? '+' : ''}
-                      {item.score.toFixed(2)}
-                    </span>
-
-                    <span
-                      className="history-badge"
-                      style={{
-                        color: COLORS[item.sentiment],
-                        background: `${COLORS[item.sentiment]}14`
-                      }}
-                    >
-                      {item.sentiment}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="history-empty">
-                No analyses yet. Your recent results will be listed here.
+                  )}
+                </div>
               </div>
             )}
-          </div>
-        </section>
 
-        <footer>
-          Built with React, FastAPI & Gemini API
-          <span>·</span>
-          Free-tier usage subject to Google quotas
-        </footer>
-      </main>
-    </div>
+            {/* TAB 3: REPORTS */}
+            {activeTab === 'reports' && (
+              <div className="dash-card">
+                <div className="card-header">
+                  <div>
+                    <h2>Session Sentiment Report</h2>
+                    <span className="card-sub">Downloadable summary of all evaluated texts</span>
+                  </div>
+                  <div className="example-pills">
+                    <button className="pill-btn" onClick={downloadSampleCsv}>
+                      <Download size={13} /> Sample Input CSV
+                    </button>
+                    <button
+                      className="pill-btn csv-pill"
+                      onClick={exportSessionCsv}
+                      disabled={!history.length}
+                    >
+                      <Download size={13} /> Export Session Results ({history.length})
+                    </button>
+                  </div>
+                </div>
+
+                <div className="report-summary-grid">
+                  <div className="report-box">
+                    <span>Total Evaluated</span>
+                    <strong>{stats.total}</strong>
+                  </div>
+                  <div className="report-box">
+                    <span>Positive</span>
+                    <strong style={{ color: COLORS.Positive }}>
+                      {stats.pos} ({stats.posPct}%)
+                    </strong>
+                  </div>
+                  <div className="report-box">
+                    <span>Neutral</span>
+                    <strong style={{ color: COLORS.Neutral }}>
+                      {stats.neu} ({stats.neuPct}%)
+                    </strong>
+                  </div>
+                  <div className="report-box">
+                    <span>Negative</span>
+                    <strong style={{ color: COLORS.Negative }}>
+                      {stats.neg} ({stats.negPct}%)
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: SETTINGS */}
+            {activeTab === 'settings' && (
+              <div className="dash-card settings-stack">
+                <div className="card-header">
+                  <h2>Application Preferences</h2>
+                </div>
+
+                <label className="toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={ambientEnabled}
+                    onChange={e => setAmbientEnabled(e.target.checked)}
+                  />
+                  <span>Enable 3D Ambient Background Orb</span>
+                </label>
+
+                <label className="toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={showWelcome}
+                    onChange={e => {
+                      setShowWelcome(e.target.checked)
+                      localStorage.setItem('sentify_hide_welcome', String(!e.target.checked))
+                    }}
+                  />
+                  <span>Show Beginner Welcome Guide Banner on Dashboard</span>
+                </label>
+
+                <div className="setting-item">
+                  <span>Live Stream Speed ({(streamIntervalMs / 1000).toFixed(1)} seconds per item)</span>
+                  <input
+                    type="range"
+                    min="3000"
+                    max="15000"
+                    step="500"
+                    value={streamIntervalMs}
+                    onChange={e => setStreamIntervalMs(Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="setting-item">
+                  <span>Negative Alert Trigger Threshold ({alertThreshold.toFixed(1)})</span>
+                  <input
+                    type="range"
+                    min="-0.9"
+                    max="0"
+                    step="0.1"
+                    value={alertThreshold}
+                    onChange={e => setAlertThreshold(parseFloat(e.target.value))}
+                  />
+                </div>
+
+                <div className="setting-footer">
+                  <p className="sub-text">Backend API: <code>{API_BASE}</code></p>
+                  <button
+                    type="button"
+                    className="danger-btn"
+                    onClick={() => {
+                      setHistory([])
+                      setResult(null)
+                      localStorage.removeItem('sentify_history')
+                    }}
+                  >
+                    <Trash2 size={14} /> Reset Saved Session Data
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5: HELP */}
+            {activeTab === 'help' && (
+              <div className="dash-card">
+                <div className="card-header">
+                  <h2>How Sentify Works</h2>
+                  <button
+                    type="button"
+                    className="analyze-btn"
+                    onClick={() => {
+                      setActiveTab('dashboard')
+                      setTourStep(0)
+                    }}
+                  >
+                    <Compass size={14} /> Start Interactive Tour
+                  </button>
+                </div>
+                <p className="sub-text">
+                  1. <strong>What is Sentiment Analysis?</strong> It automatically reads text—like customer reviews, social media posts, or support messages—and measures whether the author feels Positive, Neutral, or Negative.
+                </p>
+                <p className="sub-text">
+                  2. <strong>Single Text & CSV Batching:</strong> Test individual sentences or upload a CSV file (up to 25 rows) on the Dashboard to process feedback in bulk.
+                </p>
+                <p className="sub-text">
+                  3. <strong>Live Feed & Alerts:</strong> Switch to the Live Feed tab to watch real-time posts arrive with adjustable speed controls, or click the Bell icon to review negative sentiment alerts.
+                </p>
+              </div>
+            )}
+          </main>
+        </div>
+
+        {/* Details Modal */}
+        <AnimatePresence>
+          {selectedDetail && (
+            <motion.div
+              className="modal-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setSelectedDetail(null)}
+            >
+              <motion.div
+                className="modal-card"
+                initial={{ scale: 0.95, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.95, opacity: 0 }}
+                onClick={e => e.stopPropagation()}
+              >
+                <div className="modal-header">
+                  <h3>Analysis Details ({selectedDetail.source || 'Direct'})</h3>
+                  <button className="icon-btn" onClick={() => setSelectedDetail(null)}>
+                    <X size={16} />
+                  </button>
+                </div>
+                <p className="modal-quote">"{selectedDetail.originalText}"</p>
+                <div className="modal-metrics">
+                  <div>
+                    <span>Sentiment</span>
+                    <strong style={{ color: COLORS[selectedDetail.sentiment] }}>
+                      {selectedDetail.sentiment} ({selectedDetail.score.toFixed(2)})
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Emotion</span>
+                    <strong>{selectedDetail.emotion}</strong>
+                  </div>
+                  <div>
+                    <span>Confidence</span>
+                    <strong>{Math.round(selectedDetail.confidence * 100)}%</strong>
+                  </div>
+                </div>
+                <p className="modal-exp">{selectedDetail.explanation}</p>
+                {selectedDetail.keywords?.length > 0 && (
+                  <div className="modal-tags">
+                    {selectedDetail.keywords.map((kw, i) => (
+                      <span key={i}>{kw}</span>
+                    ))}
+                  </div>
+                )}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
   )
 }
