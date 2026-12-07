@@ -56,9 +56,9 @@ const TOUR_STEPS = [
       'Track how customer sentiment shifts over time on the line chart, check overall mood on the gauge, and spot recurring keywords in the Topic Cloud.'
   },
   {
-    title: '4. Ctrl+K Command Bar & Live Stream',
+    title: '4. Command Bar & Live Stream',
     description:
-      'Press Ctrl+K anywhere to launch quick actions or switch tabs, toggle "Simulate Live Feed" for real-time posts, and inspect negative alerts.'
+      'Press Ctrl+K (or tap the search badge) to jump views or run presets, toggle "Simulate Live Feed" for real-time posts, and inspect negative alerts.'
   }
 ]
 
@@ -198,7 +198,7 @@ export default function App() {
   const [result, setResult] = useState(null)
   const [selectedDetail, setSelectedDetail] = useState(null)
 
-  // 2026 Command Palette & Drag-and-Drop Composer state
+  // Command Palette & Drag-and-Drop Composer state
   const [commandOpen, setCommandOpen] = useState(false)
   const [commandQuery, setCommandQuery] = useState('')
   const [isDraggingCsv, setIsDraggingCsv] = useState(false)
@@ -527,6 +527,14 @@ export default function App() {
     setError('')
   }
 
+  const navItems = [
+    { id: 'dashboard', label: 'Dashboard', shortLabel: 'Home', icon: LayoutDashboard },
+    { id: 'live', label: 'Live Feed', shortLabel: 'Live', icon: Radio, hasLiveDot: liveSimActive },
+    { id: 'reports', label: 'Reports', shortLabel: 'Reports', icon: FileBarChart2 },
+    { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
+    { id: 'help', label: 'Help', shortLabel: 'Help', icon: HelpCircle }
+  ]
+
   // Command Palette Actions List
   const paletteCommands = useMemo(() => [
     {
@@ -746,7 +754,7 @@ export default function App() {
           style={{ display: 'none' }}
         />
 
-        {/* Left Navigation Sidebar */}
+        {/* Desktop Left Navigation Sidebar */}
         <aside className="sidebar">
           <div className="sidebar-brand">
             <div className="brand-logo">
@@ -759,42 +767,20 @@ export default function App() {
           </div>
 
           <nav className="sidebar-nav">
-            <button
-              className={`nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
-              onClick={() => setActiveTab('dashboard')}
-            >
-              <LayoutDashboard size={17} />
-              <span>Dashboard</span>
-            </button>
-            <button
-              className={`nav-item ${activeTab === 'live' ? 'active' : ''}`}
-              onClick={() => setActiveTab('live')}
-            >
-              <Radio size={17} />
-              <span>Live Feed</span>
-              {liveSimActive && <span className="live-dot" />}
-            </button>
-            <button
-              className={`nav-item ${activeTab === 'reports' ? 'active' : ''}`}
-              onClick={() => setActiveTab('reports')}
-            >
-              <FileBarChart2 size={17} />
-              <span>Reports</span>
-            </button>
-            <button
-              className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
-              onClick={() => setActiveTab('settings')}
-            >
-              <Settings size={17} />
-              <span>Settings</span>
-            </button>
-            <button
-              className={`nav-item ${activeTab === 'help' ? 'active' : ''}`}
-              onClick={() => setActiveTab('help')}
-            >
-              <HelpCircle size={17} />
-              <span>Help</span>
-            </button>
+            {navItems.map(item => {
+              const Icon = item.icon
+              return (
+                <button
+                  key={item.id}
+                  className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
+                  onClick={() => setActiveTab(item.id)}
+                >
+                  <Icon size={17} />
+                  <span>{item.label}</span>
+                  {item.hasLiveDot && <span className="live-dot" />}
+                </button>
+              )
+            })}
           </nav>
 
           <div className="sidebar-footer">
@@ -817,7 +803,12 @@ export default function App() {
         <div className="main-area">
           <header className="topbar">
             <div className="topbar-title">
+              <div className="mobile-brand-badge" aria-hidden="true">
+                <Brain size={16} />
+              </div>
               <h1>SENTIMENT ANALYZER</h1>
+
+              <span className={`mobile-api-dot ${health}`} title={`Backend status: ${health}`} />
 
               <button
                 type="button"
@@ -826,16 +817,17 @@ export default function App() {
                 title="Stream sample social posts every few seconds"
               >
                 {liveSimActive ? <Pause size={13} /> : <Play size={13} />}
-                <span>
+                <span className="hide-xs">
                   {liveSimActive
-                    ? `Live Stream: ON (${(streamIntervalMs / 1000).toFixed(1)}s)`
+                    ? `Live: ON (${(streamIntervalMs / 1000).toFixed(1)}s)`
                     : 'Simulate Live Feed'}
                 </span>
+                <span className="show-xs">{liveSimActive ? 'Pause' : 'Live'}</span>
               </button>
 
               <button
                 type="button"
-                className="tour-launch-btn"
+                className="tour-launch-btn hide-sm"
                 onClick={() => {
                   setActiveTab('dashboard')
                   setTourStep(0)
@@ -854,7 +846,7 @@ export default function App() {
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Search feed or run command..."
+                  placeholder="Search feed..."
                 />
                 {searchQuery ? (
                   <button
@@ -871,7 +863,8 @@ export default function App() {
                     title="Open Command Palette (Ctrl+K)"
                     onClick={() => setCommandOpen(true)}
                   >
-                    Ctrl K
+                    <span className="hide-sm">Ctrl K</span>
+                    <span className="show-sm">⌘</span>
                   </button>
                 )}
               </div>
@@ -1006,7 +999,7 @@ export default function App() {
                   onClick={() => setOpenMenu(m => (m === 'profile' ? null : 'profile'))}
                 >
                   <User size={15} />
-                  <span>{workspaceName}</span>
+                  <span className="hide-sm">{workspaceName}</span>
                 </button>
 
                 <AnimatePresence>
@@ -1176,7 +1169,7 @@ export default function App() {
                 )}
 
                 <div className="grid-row-asymmetric">
-                  {/* 2026 Unified Prompt Composer + Drag-and-Drop CSV Dock */}
+                  {/* Unified Prompt Composer + Drag-and-Drop CSV Dock */}
                   <TiltCard
                     className={`dash-card input-card ${tourStep === 0 ? 'tour-highlight' : ''}`}
                     maxTilt={1.2}
@@ -1185,7 +1178,7 @@ export default function App() {
                       <div>
                         <h2>AI Sentiment Composer</h2>
                         <span className="card-sub">
-                          Type text, drag & drop a .csv file, or pick a quick preset
+                          Type text, upload a .csv file, or pick a quick preset
                         </span>
                       </div>
                       <div className="example-pills">
@@ -1217,7 +1210,7 @@ export default function App() {
                           onChange={e => setText(e.target.value)}
                           onKeyDown={handleComposerKeyDown}
                           maxLength={5000}
-                          placeholder="Paste a review, tweet, emoji—or drop a .csv file here... (Ctrl + Enter to analyze)"
+                          placeholder="Paste a review, tweet, emoji—or drop a .csv file here..."
                         />
 
                         <div className="textarea-toolbar">
@@ -1233,7 +1226,7 @@ export default function App() {
                               ) : (
                                 <Upload size={12} />
                               )}
-                              <span>{batchLoading ? 'Processing CSV...' : 'Upload CSV'}</span>
+                              <span>{batchLoading ? 'Processing...' : 'Upload CSV'}</span>
                             </button>
                             <button
                               type="button"
@@ -1256,7 +1249,7 @@ export default function App() {
 
                           <button
                             type="submit"
-                            className="analyze-btn"
+                            className="analyze-btn full-width-xs"
                             disabled={loading || !text.trim()}
                           >
                             {loading ? (
@@ -1461,7 +1454,7 @@ export default function App() {
                     <div className="card-header">
                       <div>
                         <h2>Recent Analysis Feed</h2>
-                        <span className="card-sub">Click "Details" on any row for full AI reasoning</span>
+                        <span className="card-sub">Tap "Details" on any row for full AI reasoning</span>
                       </div>
                       <div className="example-pills">
                         <button
@@ -1481,7 +1474,7 @@ export default function App() {
 
                     {filteredHistory.length > 0 ? (
                       <div className="feed-table-wrap">
-                        <table className="feed-table">
+                        <table className="feed-table responsive-feed-table">
                           <thead>
                             <tr>
                               <th>Source</th>
@@ -1499,7 +1492,7 @@ export default function App() {
                                 <td className="td-snippet" title={item.originalText}>
                                   {item.originalText}
                                 </td>
-                                <td>
+                                <td className="td-badge">
                                   <span
                                     className="feed-badge"
                                     style={{
@@ -1510,7 +1503,7 @@ export default function App() {
                                     {item.sentiment}
                                   </span>
                                 </td>
-                                <td>
+                                <td className="td-action">
                                   <button
                                     className="details-btn"
                                     onClick={() => setSelectedDetail(item)}
@@ -1578,8 +1571,8 @@ export default function App() {
                       <h2>Real-Time Sentiment Stream</h2>
                       <span className="muted-tag">
                         {liveSimActive
-                          ? `Receiving 1 post every ${(streamIntervalMs / 1000).toFixed(1)}s`
-                          : 'Stream paused'}
+                          ? `1 post / ${(streamIntervalMs / 1000).toFixed(1)}s`
+                          : 'Paused'}
                       </span>
                     </div>
                     <p className="sub-text">
@@ -1592,9 +1585,9 @@ export default function App() {
                       <Gauge size={14} className="muted-icon" />
                       <span>Pace:</span>
                       {[
-                        { label: 'Relaxed (10s)', ms: 10000 },
-                        { label: 'Normal (7.5s)', ms: 7500 },
-                        { label: 'Brisk (4s)', ms: 4000 }
+                        { label: '10s', ms: 10000 },
+                        { label: '7.5s', ms: 7500 },
+                        { label: '4s', ms: 4000 }
                       ].map(opt => (
                         <button
                           key={opt.ms}
@@ -1613,7 +1606,7 @@ export default function App() {
                       onClick={() => setLiveSimActive(v => !v)}
                     >
                       {liveSimActive ? <Pause size={14} /> : <Play size={14} />}
-                      <span>{liveSimActive ? 'Pause Stream' : 'Start Live Stream'}</span>
+                      <span>{liveSimActive ? 'Pause Stream' : 'Start Stream'}</span>
                     </button>
 
                     {history.length > 0 && (
@@ -1706,7 +1699,7 @@ export default function App() {
 
                   {liveFilteredStream.length === 0 && (
                     <div className="dash-card empty-placeholder">
-                      No stream items match your current filters. Click "Start Live Stream" above or analyze text on the Dashboard.
+                      No stream items match your current filters. Tap "Start Stream" above or analyze text on the Dashboard.
                     </div>
                   )}
                 </div>
@@ -1723,14 +1716,14 @@ export default function App() {
                   </div>
                   <div className="example-pills">
                     <button className="pill-btn" onClick={downloadSampleCsv}>
-                      <Download size={13} /> Sample Input CSV
+                      <Download size={13} /> Sample CSV
                     </button>
                     <button
                       className="pill-btn csv-pill"
                       onClick={exportSessionCsv}
                       disabled={!history.length}
                     >
-                      <Download size={13} /> Export Session Results ({history.length})
+                      <Download size={13} /> Export Results ({history.length})
                     </button>
                   </div>
                 </div>
@@ -1815,7 +1808,7 @@ export default function App() {
                 </div>
 
                 <div className="setting-footer">
-                  <p className="sub-text">Backend API: <code>{API_BASE}</code></p>
+                  <p className="sub-text">Backend API: <code className="code-wrap">{API_BASE}</code></p>
                   <button
                     type="button"
                     className="danger-btn"
@@ -1851,17 +1844,40 @@ export default function App() {
                   1. <strong>What is Sentiment Analysis?</strong> It automatically reads text—like customer reviews, social media posts, or support messages—and measures whether the author feels Positive, Neutral, or Negative.
                 </p>
                 <p className="sub-text">
-                  2. <strong>Single Text & CSV Batching:</strong> Test individual sentences (press <code>Ctrl + Enter</code>) or drag & drop a CSV file (up to 25 rows) onto the composer to process feedback in bulk.
+                  2. <strong>Single Text & CSV Batching:</strong> Test individual sentences (press <code>Ctrl + Enter</code>) or upload/drop a CSV file (up to 25 rows) onto the composer to process feedback in bulk.
                 </p>
                 <p className="sub-text">
-                  3. <strong>Command Bar & Alerts:</strong> Press <code>Ctrl + K</code> anywhere to jump views or run sample analyses, or click the Bell icon to review negative sentiment alerts.
+                  3. <strong>Command Bar & Alerts:</strong> Press <code>Ctrl + K</code> (or tap <code>⌘</code> on mobile) to jump views or run sample analyses, or tap the Bell icon to review negative sentiment alerts.
                 </p>
               </div>
             )}
           </main>
         </div>
 
-        {/* 2026 Ctrl+K Command Palette Modal */}
+        {/* Mobile Bottom Thumb-Zone Navigation Bar (< 768px) */}
+        <nav className="mobile-bottom-nav" aria-label="Primary Mobile Navigation">
+          {navItems.map(item => {
+            const Icon = item.icon
+            const isActive = activeTab === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`mobile-nav-btn ${isActive ? 'active' : ''}`}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => setActiveTab(item.id)}
+              >
+                <span className="mobile-nav-icon-wrap">
+                  <Icon size={19} />
+                  {item.hasLiveDot && <span className="mobile-nav-live-dot" />}
+                </span>
+                <span>{item.shortLabel}</span>
+              </button>
+            )
+          })}
+        </nav>
+
+        {/* Ctrl+K Command Palette Modal */}
         <AnimatePresence>
           {commandOpen && (
             <motion.div
@@ -1888,7 +1904,13 @@ export default function App() {
                     onChange={e => setCommandQuery(e.target.value)}
                     placeholder="Type a command or jump to a view..."
                   />
-                  <span className="kbd-shortcut-btn">ESC</span>
+                  <button
+                    type="button"
+                    className="kbd-shortcut-btn"
+                    onClick={() => setCommandOpen(false)}
+                  >
+                    ESC
+                  </button>
                 </div>
 
                 <div className="cmd-list">
@@ -1907,7 +1929,7 @@ export default function App() {
                           <span className="cmd-group">{cmd.group}</span>
                           <span>{cmd.label}</span>
                         </div>
-                        <kbd className="kbd-shortcut-btn">{cmd.shortcut}</kbd>
+                        <kbd className="kbd-shortcut-btn hide-sm">{cmd.shortcut}</kbd>
                       </button>
                     ))
                   ) : (
@@ -1919,7 +1941,7 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Details Modal */}
+        {/* Details Modal (Bottom Sheet on Mobile) */}
         <AnimatePresence>
           {selectedDetail && (
             <motion.div
