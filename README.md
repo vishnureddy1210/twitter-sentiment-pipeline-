@@ -2,6 +2,14 @@
 
 A full-stack sentiment analysis web app powered by **React + FastAPI + Google Gemini API**, featuring batch CSV analysis, live feed simulation, interactive charts, and 3D/Motion UI enhancements.
 
+## Live Links
+
+- **Live Web App (Frontend):** https://sentify-frontend-nksw.onrender.com
+- **Backend API Base URL:** https://twitter-sentiment-pipeline-xghv.onrender.com
+- **Interactive API Docs (Swagger UI):** https://twitter-sentiment-pipeline-xghv.onrender.com/docs
+- **Health Check Endpoint:** https://twitter-sentiment-pipeline-xghv.onrender.com/api/health
+- **GitHub Repository:** https://github.com/vishnureddy1210/twitter-sentiment-pipeline-
+
 ## Features
 
 - **Single-Text & Batch CSV Analysis**
