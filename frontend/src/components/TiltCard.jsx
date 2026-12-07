@@ -73,7 +73,7 @@ export default function TiltCard({
           aria-hidden="true"
           style={{
             opacity: glarePos.active ? 1 : 0,
-            background: `radial-gradient(circle at ${glarePos.x}% ${glarePos.y}%, rgba(101, 116, 215, 0.10), transparent 60%)`
+            background: `radial-gradient(circle at ${glarePos.x}% ${glarePos.y}%, rgba(20, 184, 166, 0.12), transparent 60%)`
           }}
         />
       )}

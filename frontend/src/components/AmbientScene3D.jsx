@@ -52,7 +52,7 @@ function SentimentOrb({ accentColor }) {
         <mesh rotation={[-Math.PI / 4, -0.5, 0.3]}>
           <torusGeometry args={[2.45, 0.012, 16, 96]} />
           <meshStandardMaterial
-            color="#8ea0ff"
+            color="#2dd4bf"
             transparent
             opacity={0.18}
           />
@@ -71,7 +71,7 @@ function SentimentOrb({ accentColor }) {
   )
 }
 
-export default function AmbientScene3D({ accentColor = '#6574d7' }) {
+export default function AmbientScene3D({ accentColor = '#14b8a6' }) {
   return (
     <div className="ambient-3d" aria-hidden="true">
       <Canvas

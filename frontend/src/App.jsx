@@ -12,6 +12,7 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts'
 import TiltCard from './components/TiltCard'
+import SceneErrorBoundary from './components/SceneErrorBoundary'
 
 const AmbientScene3D = lazy(() => import('./components/AmbientScene3D'))
 
@@ -40,9 +41,9 @@ const examples = [
 
 const TOUR_STEPS = [
   {
-    title: '1. Analyze Any Text or CSV',
+    title: '1. Unified AI Composer & CSV Dropzone',
     description:
-      'Paste a customer review, tweet, or emoji here—or upload a CSV file of up to 25 rows—and Gemini AI detects the mood, emotion, and key topics.'
+      'Paste a review, tweet, or emoji, press Ctrl+Enter to analyze, or drag & drop a CSV file (up to 25 rows) directly onto the composer.'
   },
   {
     title: '2. Instant Breakdown & Quick Stats',
@@ -55,9 +56,9 @@ const TOUR_STEPS = [
       'Track how customer sentiment shifts over time on the line chart, check overall mood on the gauge, and spot recurring keywords in the Topic Cloud.'
   },
   {
-    title: '4. Live Stream & Negative Alerts',
+    title: '4. Ctrl+K Command Bar & Live Stream',
     description:
-      'Toggle "Simulate Live Feed" in the top bar to watch real-time posts arrive at a readable pace, and click the Bell icon to inspect negative alerts.'
+      'Press Ctrl+K anywhere to launch quick actions or switch tabs, toggle "Simulate Live Feed" for real-time posts, and inspect negative alerts.'
   }
 ]
 
@@ -115,33 +116,46 @@ const LIVE_FEED_SAMPLES = [
 ]
 
 function parseCsvTexts(csvContent) {
-  const lines = csvContent
-    .split(/\r?\n/)
-    .map(l => l.trim())
-    .filter(Boolean)
+  const rows = []
+  let currentRow = []
+  let currentCell = ''
+  let inQuotes = false
 
-  if (!lines.length) return []
+  for (let i = 0; i < csvContent.length; i++) {
+    const ch = csvContent[i]
+    const next = csvContent[i + 1]
 
-  const splitRow = (row) => {
-    const cells = []
-    let current = ''
-    let inQuotes = false
-    for (let i = 0; i < row.length; i++) {
-      const ch = row[i]
-      if (ch === '"') {
-        inQuotes = !inQuotes
-      } else if (ch === ',' && !inQuotes) {
-        cells.push(current.trim())
-        current = ''
+    if (ch === '"') {
+      if (inQuotes && next === '"') {
+        currentCell += '"'
+        i++
       } else {
-        current += ch
+        inQuotes = !inQuotes
       }
+    } else if (ch === ',' && !inQuotes) {
+      currentRow.push(currentCell.trim())
+      currentCell = ''
+    } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+      if (ch === '\r' && next === '\n') i++
+      currentRow.push(currentCell.trim())
+      if (currentRow.some(Boolean)) {
+        rows.push(currentRow)
+      }
+      currentRow = []
+      currentCell = ''
+    } else {
+      currentCell += ch
     }
-    cells.push(current.trim())
-    return cells
   }
 
-  const headerCells = splitRow(lines[0]).map(h => h.toLowerCase())
+  currentRow.push(currentCell.trim())
+  if (currentRow.some(Boolean)) {
+    rows.push(currentRow)
+  }
+
+  if (!rows.length) return []
+
+  const headerCells = rows[0].map(h => h.toLowerCase())
   const preferredCols = ['text', 'review', 'tweet', 'comment', 'feedback', 'content', 'message']
   let targetCol = headerCells.findIndex(h => preferredCols.includes(h))
   const hasHeader = targetCol !== -1
@@ -150,10 +164,9 @@ function parseCsvTexts(csvContent) {
     targetCol = headerCells.length > 1 ? 1 : 0
   }
 
-  const dataLines = hasHeader ? lines.slice(1) : lines
-  return dataLines
-    .map(line => splitRow(line)[targetCol] || '')
-    .map(cell => cell.replace(/^"|"$/g, '').trim())
+  const dataRows = hasHeader ? rows.slice(1) : rows
+  return dataRows
+    .map(row => (row[targetCol] || '').trim())
     .filter(Boolean)
     .slice(0, 25)
 }
@@ -185,6 +198,11 @@ export default function App() {
   const [result, setResult] = useState(null)
   const [selectedDetail, setSelectedDetail] = useState(null)
 
+  // 2026 Command Palette & Drag-and-Drop Composer state
+  const [commandOpen, setCommandOpen] = useState(false)
+  const [commandQuery, setCommandQuery] = useState('')
+  const [isDraggingCsv, setIsDraggingCsv] = useState(false)
+
   const [history, setHistory] = useState(() => {
     try {
       const saved = localStorage.getItem('sentify_history')
@@ -198,7 +216,7 @@ export default function App() {
   const [showWelcome, setShowWelcome] = useState(() => {
     return localStorage.getItem('sentify_hide_welcome') !== 'true'
   })
-  const [tourStep, setTourStep] = useState(null) // 0..3 or null
+  const [tourStep, setTourStep] = useState(null)
 
   const [openMenu, setOpenMenu] = useState(null)
   const [readAlertIds, setReadAlertIds] = useState(() => new Set())
@@ -213,7 +231,7 @@ export default function App() {
   const [health, setHealth] = useState('checking')
   const [ambientEnabled, setAmbientEnabled] = useState(true)
 
-  // Live Feed Simulator state (Default 7500ms = comfortable reading speed)
+  // Live Feed Simulator state
   const [liveSimActive, setLiveSimActive] = useState(false)
   const [streamIntervalMs, setStreamIntervalMs] = useState(7500)
   const [feedSentimentFilter, setFeedSentimentFilter] = useState('All')
@@ -222,6 +240,7 @@ export default function App() {
   const simIndexRef = useRef(0)
   const fileInputRef = useRef(null)
   const topbarActionsRef = useRef(null)
+  const commandInputRef = useRef(null)
 
   useEffect(() => {
     try {
@@ -234,6 +253,29 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('sentify_workspace', workspaceName)
   }, [workspaceName])
+
+  // Global Ctrl+K / Cmd+K Command Palette Shortcut
+  useEffect(() => {
+    const handleGlobalKeys = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCommandOpen(prev => !prev)
+      } else if (e.key === 'Escape') {
+        setCommandOpen(false)
+        setOpenMenu(null)
+        setSelectedDetail(null)
+      }
+    }
+    window.addEventListener('keydown', handleGlobalKeys)
+    return () => window.removeEventListener('keydown', handleGlobalKeys)
+  }, [])
+
+  useEffect(() => {
+    if (commandOpen) {
+      setCommandQuery('')
+      setTimeout(() => commandInputRef.current?.focus(), 25)
+    }
+  }, [commandOpen])
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -254,7 +296,6 @@ export default function App() {
       .catch(() => setHealth('offline'))
   }, [])
 
-  // Slower, comfortable live stream interval
   useEffect(() => {
     if (!liveSimActive) return
 
@@ -350,11 +391,8 @@ export default function App() {
     localStorage.setItem('sentify_hide_welcome', 'true')
   }
 
-  const handleCsvUpload = async (event) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
+  const processCsvFile = async (file) => {
     if (!file) return
-
     setError('')
     setBatchLoading(true)
 
@@ -372,7 +410,15 @@ export default function App() {
         body: JSON.stringify({ texts })
       })
 
-      const data = await response.json()
+      const rawBody = await response.text()
+      let data = {}
+      if (rawBody) {
+        try {
+          data = JSON.parse(rawBody)
+        } catch {
+          data = { detail: rawBody }
+        }
+      }
       if (!response.ok) {
         throw new Error(formatErrorDetail(data.detail, `Batch failed (HTTP ${response.status}).`))
       }
@@ -399,6 +445,32 @@ export default function App() {
       setError(err.message || 'Failed to process CSV batch.')
     } finally {
       setBatchLoading(false)
+    }
+  }
+
+  const handleCsvUpload = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    await processCsvFile(file)
+  }
+
+  const handleComposerDrop = async (event) => {
+    event.preventDefault()
+    setIsDraggingCsv(false)
+    const file = event.dataTransfer.files?.[0]
+    if (file) {
+      if (!file.name.toLowerCase().endsWith('.csv')) {
+        setError('Please drop a valid .csv file.')
+        return
+      }
+      await processCsvFile(file)
+    }
+  }
+
+  const handleComposerKeyDown = (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && text.trim() && !loading) {
+      event.preventDefault()
+      runAnalysis(text)
     }
   }
 
@@ -454,6 +526,99 @@ export default function App() {
     setResult(null)
     setError('')
   }
+
+  // Command Palette Actions List
+  const paletteCommands = useMemo(() => [
+    {
+      id: 'run-pos',
+      group: 'Quick Run',
+      label: 'Analyze Positive Review Sample',
+      shortcut: '1',
+      run: () => {
+        setActiveTab('dashboard')
+        setText(examples[0].text)
+        runAnalysis(examples[0].text)
+      }
+    },
+    {
+      id: 'run-neg',
+      group: 'Quick Run',
+      label: 'Analyze Angry Complaint Sample',
+      shortcut: '2',
+      run: () => {
+        setActiveTab('dashboard')
+        setText(examples[1].text)
+        runAnalysis(examples[1].text)
+      }
+    },
+    {
+      id: 'upload-csv',
+      group: 'Quick Run',
+      label: 'Upload CSV Batch File',
+      shortcut: 'U',
+      run: () => fileInputRef.current?.click()
+    },
+    {
+      id: 'toggle-live',
+      group: 'Stream',
+      label: liveSimActive ? 'Pause Live Sentiment Feed' : 'Start Live Sentiment Feed',
+      shortcut: 'L',
+      run: () => setLiveSimActive(v => !v)
+    },
+    {
+      id: 'export-csv',
+      group: 'Data',
+      label: 'Export Session Results as CSV',
+      shortcut: 'E',
+      run: exportSessionCsv
+    },
+    {
+      id: 'nav-dash',
+      group: 'Navigate',
+      label: 'Go to Dashboard',
+      shortcut: 'G D',
+      run: () => setActiveTab('dashboard')
+    },
+    {
+      id: 'nav-live',
+      group: 'Navigate',
+      label: 'Go to Live Feed',
+      shortcut: 'G L',
+      run: () => setActiveTab('live')
+    },
+    {
+      id: 'nav-reports',
+      group: 'Navigate',
+      label: 'Go to Reports',
+      shortcut: 'G R',
+      run: () => setActiveTab('reports')
+    },
+    {
+      id: 'nav-settings',
+      group: 'Navigate',
+      label: 'Go to Settings',
+      shortcut: 'G S',
+      run: () => setActiveTab('settings')
+    },
+    {
+      id: 'start-tour',
+      group: 'Help',
+      label: 'Start Interactive Quick Tour',
+      shortcut: '?',
+      run: () => {
+        setActiveTab('dashboard')
+        setTourStep(0)
+      }
+    }
+  ], [liveSimActive, history])
+
+  const filteredCommands = useMemo(() => {
+    const q = commandQuery.trim().toLowerCase()
+    if (!q) return paletteCommands
+    return paletteCommands.filter(
+      cmd => cmd.label.toLowerCase().includes(q) || cmd.group.toLowerCase().includes(q)
+    )
+  }, [paletteCommands, commandQuery])
 
   const alerts = useMemo(() => {
     return history
@@ -566,9 +731,11 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <div className="sentify-shell">
         {!prefersReducedMotion && ambientEnabled && (
-          <Suspense fallback={null}>
-            <AmbientScene3D accentColor={sentimentColor} />
-          </Suspense>
+          <SceneErrorBoundary>
+            <Suspense fallback={null}>
+              <AmbientScene3D accentColor={sentimentColor} />
+            </Suspense>
+          </SceneErrorBoundary>
         )}
 
         <input
@@ -680,21 +847,31 @@ export default function App() {
             </div>
 
             <div className="topbar-actions" ref={topbarActionsRef}>
-              <div className="search-box">
+              {/* 2026 Command-Bar Omnibox */}
+              <div className="search-box omnibox">
                 <Search size={15} />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Search analyzed feed..."
+                  placeholder="Search feed or run command..."
                 />
-                {searchQuery && (
+                {searchQuery ? (
                   <button
                     type="button"
                     className="search-clear"
                     onClick={() => setSearchQuery('')}
                   >
                     <X size={13} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="kbd-shortcut-btn"
+                    title="Open Command Palette (Ctrl+K)"
+                    onClick={() => setCommandOpen(true)}
+                  >
+                    Ctrl K
                   </button>
                 )}
               </div>
@@ -967,8 +1144,8 @@ export default function App() {
                       <div className="w-step">
                         <span className="w-num">1</span>
                         <div>
-                          <strong>Paste Text or Upload CSV</strong>
-                          <small>Type a review, emoji, or batch CSV file</small>
+                          <strong>Paste Text or Drop CSV</strong>
+                          <small>Type a review, press Ctrl+Enter, or drop a CSV</small>
                         </div>
                       </div>
                       <div className="w-step">
@@ -999,38 +1176,19 @@ export default function App() {
                 )}
 
                 <div className="grid-row-asymmetric">
+                  {/* 2026 Unified Prompt Composer + Drag-and-Drop CSV Dock */}
                   <TiltCard
                     className={`dash-card input-card ${tourStep === 0 ? 'tour-highlight' : ''}`}
-                    maxTilt={1.5}
+                    maxTilt={1.2}
                   >
                     <div className="card-header">
                       <div>
-                        <h2>Text Input Area</h2>
-                        <span className="card-sub">Paste any review, tweet, or emoji—or pick a quick sample</span>
+                        <h2>AI Sentiment Composer</h2>
+                        <span className="card-sub">
+                          Type text, drag & drop a .csv file, or pick a quick preset
+                        </span>
                       </div>
                       <div className="example-pills">
-                        <button
-                          type="button"
-                          className="pill-btn csv-pill"
-                          onClick={() => fileInputRef.current?.click()}
-                          disabled={batchLoading}
-                        >
-                          {batchLoading ? (
-                            <LoaderCircle className="spin" size={12} />
-                          ) : (
-                            <Upload size={12} />
-                          )}
-                          <span>{batchLoading ? 'Processing CSV...' : 'Upload CSV'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="pill-btn"
-                          onClick={downloadSampleCsv}
-                          title="Download sample CSV batch"
-                        >
-                          <Download size={12} />
-                          <span>Sample CSV</span>
-                        </button>
                         {examples.map((ex, idx) => (
                           <button
                             key={idx}
@@ -1045,23 +1203,56 @@ export default function App() {
                     </div>
 
                     <form onSubmit={analyze} className="input-form">
-                      <div className="textarea-wrapper">
+                      <div
+                        className={`textarea-wrapper composer-dock ${isDraggingCsv ? 'dragging' : ''}`}
+                        onDragOver={e => {
+                          e.preventDefault()
+                          setIsDraggingCsv(true)
+                        }}
+                        onDragLeave={() => setIsDraggingCsv(false)}
+                        onDrop={handleComposerDrop}
+                      >
                         <textarea
                           value={text}
                           onChange={e => setText(e.target.value)}
+                          onKeyDown={handleComposerKeyDown}
                           maxLength={5000}
-                          placeholder="Try typing: 'The new update is super fast, though checkout took a while...'"
+                          placeholder="Paste a review, tweet, emoji—or drop a .csv file here... (Ctrl + Enter to analyze)"
                         />
 
                         <div className="textarea-toolbar">
-                          <span className="char-count">
-                            {text.length.toLocaleString()} / 5,000
-                            {text && (
-                              <button type="button" className="clear-link" onClick={reset}>
-                                <RotateCcw size={12} /> Clear
-                              </button>
-                            )}
-                          </span>
+                          <div className="composer-left-tools">
+                            <button
+                              type="button"
+                              className="pill-btn csv-pill"
+                              onClick={() => fileInputRef.current?.click()}
+                              disabled={batchLoading}
+                            >
+                              {batchLoading ? (
+                                <LoaderCircle className="spin" size={12} />
+                              ) : (
+                                <Upload size={12} />
+                              )}
+                              <span>{batchLoading ? 'Processing CSV...' : 'Upload CSV'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="pill-btn"
+                              onClick={downloadSampleCsv}
+                              title="Download sample CSV batch"
+                            >
+                              <Download size={12} />
+                              <span>Sample CSV</span>
+                            </button>
+                            <span className="char-count">
+                              {text.length.toLocaleString()} / 5,000
+                              {text && (
+                                <button type="button" className="clear-link" onClick={reset}>
+                                  <RotateCcw size={12} /> Clear
+                                </button>
+                              )}
+                            </span>
+                          </div>
 
                           <button
                             type="submit"
@@ -1128,7 +1319,7 @@ export default function App() {
 
                   <TiltCard
                     className={`dash-card quick-stats-card ${tourStep === 1 ? 'tour-highlight' : ''}`}
-                    maxTilt={2}
+                    maxTilt={1.5}
                   >
                     <div className="card-header">
                       <div>
@@ -1165,7 +1356,7 @@ export default function App() {
                 <div className="grid-row-asymmetric">
                   <TiltCard
                     className={`dash-card chart-card ${tourStep === 2 ? 'tour-highlight' : ''}`}
-                    maxTilt={1.5}
+                    maxTilt={1.2}
                   >
                     <div className="card-header">
                       <div>
@@ -1227,7 +1418,7 @@ export default function App() {
 
                   <TiltCard
                     className={`dash-card gauge-card ${tourStep === 2 ? 'tour-highlight' : ''}`}
-                    maxTilt={2}
+                    maxTilt={1.5}
                   >
                     <div className="card-header">
                       <div>
@@ -1341,7 +1532,7 @@ export default function App() {
                     )}
                   </div>
 
-                  <TiltCard className="dash-card cloud-card" maxTilt={2}>
+                  <TiltCard className="dash-card cloud-card" maxTilt={1.5}>
                     <div className="card-header">
                       <div>
                         <h2>Topic Cloud</h2>
@@ -1397,7 +1588,6 @@ export default function App() {
                   </div>
 
                   <div className="live-header-actions">
-                    {/* Playback Speed Selector */}
                     <div className="speed-control">
                       <Gauge size={14} className="muted-icon" />
                       <span>Pace:</span>
@@ -1661,15 +1851,73 @@ export default function App() {
                   1. <strong>What is Sentiment Analysis?</strong> It automatically reads text—like customer reviews, social media posts, or support messages—and measures whether the author feels Positive, Neutral, or Negative.
                 </p>
                 <p className="sub-text">
-                  2. <strong>Single Text & CSV Batching:</strong> Test individual sentences or upload a CSV file (up to 25 rows) on the Dashboard to process feedback in bulk.
+                  2. <strong>Single Text & CSV Batching:</strong> Test individual sentences (press <code>Ctrl + Enter</code>) or drag & drop a CSV file (up to 25 rows) onto the composer to process feedback in bulk.
                 </p>
                 <p className="sub-text">
-                  3. <strong>Live Feed & Alerts:</strong> Switch to the Live Feed tab to watch real-time posts arrive with adjustable speed controls, or click the Bell icon to review negative sentiment alerts.
+                  3. <strong>Command Bar & Alerts:</strong> Press <code>Ctrl + K</code> anywhere to jump views or run sample analyses, or click the Bell icon to review negative sentiment alerts.
                 </p>
               </div>
             )}
           </main>
         </div>
+
+        {/* 2026 Ctrl+K Command Palette Modal */}
+        <AnimatePresence>
+          {commandOpen && (
+            <motion.div
+              className="cmd-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setCommandOpen(false)}
+            >
+              <motion.div
+                className="cmd-palette"
+                initial={{ opacity: 0, scale: 0.96, y: -10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: -10 }}
+                onClick={e => e.stopPropagation()}
+              >
+                <div className="cmd-header">
+                  <Search size={16} className="muted-icon" />
+                  <input
+                    ref={commandInputRef}
+                    type="text"
+                    className="cmd-search"
+                    value={commandQuery}
+                    onChange={e => setCommandQuery(e.target.value)}
+                    placeholder="Type a command or jump to a view..."
+                  />
+                  <span className="kbd-shortcut-btn">ESC</span>
+                </div>
+
+                <div className="cmd-list">
+                  {filteredCommands.length > 0 ? (
+                    filteredCommands.map(cmd => (
+                      <button
+                        key={cmd.id}
+                        type="button"
+                        className="cmd-item"
+                        onClick={() => {
+                          cmd.run()
+                          setCommandOpen(false)
+                        }}
+                      >
+                        <div className="cmd-item-left">
+                          <span className="cmd-group">{cmd.group}</span>
+                          <span>{cmd.label}</span>
+                        </div>
+                        <kbd className="kbd-shortcut-btn">{cmd.shortcut}</kbd>
+                      </button>
+                    ))
+                  ) : (
+                    <div className="cmd-empty">No matching commands found.</div>
+                  )}
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Details Modal */}
         <AnimatePresence>

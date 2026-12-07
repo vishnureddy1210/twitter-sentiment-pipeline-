@@ -155,6 +155,31 @@ def _raise_for_api_error(exc: genai_errors.APIError) -> None:
     )
 
 
+def _validate_gemini_response(response, truncated_detail: str) -> str:
+    if response.prompt_feedback and response.prompt_feedback.block_reason:
+        raise HTTPException(
+            status_code=422,
+            detail="This text was blocked by Gemini's safety filter and cannot be analyzed.",
+        )
+
+    candidate = response.candidates[0] if response.candidates else None
+    finish_reason = candidate.finish_reason if candidate else None
+
+    if finish_reason in BLOCKED_FINISH_REASONS:
+        raise HTTPException(
+            status_code=422,
+            detail="This text triggered Gemini's content safety filter and could not be analyzed.",
+        )
+    if finish_reason == types.FinishReason.MAX_TOKENS:
+        raise HTTPException(status_code=502, detail=truncated_detail)
+    if not response.text:
+        raise HTTPException(
+            status_code=502,
+            detail="Gemini returned an empty response for this input. Please try again.",
+        )
+    return response.text
+
+
 @app.post("/api/analyze", response_model=AnalyzeResponse)
 def analyze(payload: AnalyzeRequest):
     cleaned_text = re.sub(r"[^\S\r\n]+", " ", payload.text).strip()
@@ -178,32 +203,11 @@ def analyze(payload: AnalyzeRequest):
             ),
         )
 
-        if response.prompt_feedback and response.prompt_feedback.block_reason:
-            raise HTTPException(
-                status_code=422,
-                detail="This text was blocked by Gemini's safety filter and cannot be analyzed.",
-            )
-
-        candidate = response.candidates[0] if response.candidates else None
-        finish_reason = candidate.finish_reason if candidate else None
-
-        if finish_reason in BLOCKED_FINISH_REASONS:
-            raise HTTPException(
-                status_code=422,
-                detail="This text triggered Gemini's content safety filter and could not be analyzed.",
-            )
-        if finish_reason == types.FinishReason.MAX_TOKENS:
-            raise HTTPException(
-                status_code=502,
-                detail="The AI response was truncated before completing. Please try a shorter text.",
-            )
-        if not response.text:
-            raise HTTPException(
-                status_code=502,
-                detail="Gemini returned an empty response for this input. Please try again.",
-            )
-
-        data = json.loads(response.text)
+        raw_text = _validate_gemini_response(
+            response,
+            "The AI response was truncated before completing. Please try a shorter text.",
+        )
+        data = json.loads(raw_text)
         return AnalyzeResponse(**data)
     except HTTPException:
         raise
@@ -267,14 +271,21 @@ def analyze_batch(payload: BatchAnalyzeRequest):
             ),
         )
 
-        if not response.text:
+        raw_text = _validate_gemini_response(
+            response,
+            "Batch AI response was truncated before completing. Try uploading fewer rows (under 15).",
+        )
+        data = json.loads(raw_text)
+        parsed = BatchAnalyzeResponse(**data)
+        if len(parsed.results) != len(cleaned_items):
             raise HTTPException(
                 status_code=502,
-                detail="Gemini returned an empty response for the batch. Try a smaller CSV file.",
+                detail=(
+                    f"Batch result count mismatch: expected {len(cleaned_items)}, "
+                    f"got {len(parsed.results)}. Try uploading fewer rows."
+                ),
             )
-
-        data = json.loads(response.text)
-        return BatchAnalyzeResponse(**data)
+        return parsed
     except HTTPException:
         raise
     except genai_errors.APIError as exc:
